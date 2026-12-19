@@ -51,6 +51,17 @@ brew install python@3.12
 .venv/bin/python -I 05_generate.py --ckpt out/mps/ckpt_best.pt   # 5. примеры текста
 ```
 
+**Окружение привязано к машине.** Внутри `.venv` лежат не файлы Python, а ссылки на тот Python, что
+установлен на машине, где окружение создавали. Проект лежит в общей папке, и на другой машине
+`.venv/bin/python` не запустится (`no such file or directory`). Тогда создайте там второе окружение
+под другим именем и в командах выше замените `.venv` на `.venv-host`:
+
+```bash
+python3 --version                                   # нужно 3.11 или новее
+python3 -m venv .venv-host                          # если python3 старее — укажите python3.12 и т. п.
+.venv-host/bin/python -m pip install -r requirements.txt
+```
+
 Флаг `-I` запускает Python в изолированном режиме: он не подхватывает модули из текущей папки
 и папки с данными, а только те, что лежат рядом со скриптом.
 
