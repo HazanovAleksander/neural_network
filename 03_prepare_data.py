@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # чтобы виде�
 import numpy as np
 
 from config import (AUTHORS, DATA_PROCESSED, DATA_RAW, MAX_CHARS_PER_AUTHOR, NUM_MERGES, RAW_FILES,
-                    TOKENIZER_TRAIN_CHARS, VAL_FRACTION, header)
+                    TOKENIZER_TRAIN_CHARS, VAL_FRACTION, header, interpreter)
 from tokenizer import PRETOKEN_RE, BPETokenizer
 
 FOOTNOTE_RE = re.compile(r"\{\d+\}")  # маркеры сносок вида {12}
@@ -38,6 +38,10 @@ JUNK_LINE_RE = re.compile(
        | [-._–—*=#]{3,}                           # линии-разделители
     )\s*$""", re.VERBOSE)
 NAME_LINE_RE = re.compile(r"^[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+$")  # «Гоголь Николай Васильевич»
+# Файл в наборе — это склеенные документы, и каждый начинается с имени автора и названия.
+# Документы с такими названиями — не литература, а списки изданий и служебные записи; пропускаем их целиком.
+SKIP_TITLE_RE = re.compile(r"биобиблиографическая справка|^Библиография"
+                           r"|^Рапорт |^Запись в журнале заседаний|^Доклад о|^Отзыв о")
 WORD_RE = re.compile(r"[^\W\d_]+")  # слово из букв
 TERMINAL = ".!?…»\")"  # чем заканчивается законченная фраза
 INVISIBLES = "\xad\u200b\u200e\u200f\ufeff"  # мягкий перенос, невидимые знаки, метка BOM
@@ -96,6 +100,20 @@ def to_paragraphs(text, mode):
     return ["\n".join(p) for p in paragraphs]
 
 
+def drop_nonliterary(text):
+    """Выбрасывает документы с нелитературным заголовком: от строки с именем автора
+    и до следующей такой строки."""
+    lines = text.split("\n")
+    out, skipping = [], False
+    for i, line in enumerate(lines):
+        if NAME_LINE_RE.match(line.strip()):
+            title = next((l.strip() for l in lines[i + 1:i + 4] if l.strip()), "")
+            skipping = bool(SKIP_TITLE_RE.search(title))
+        if not skipping:
+            out.append(line)
+    return "\n".join(out)
+
+
 def cap_author_text(text):
     """Берём не больше MAX_CHARS_PER_AUTHOR символов; границу ставим на разрыве абзаца."""
     end = text.find("\n\n", MAX_CHARS_PER_AUTHOR)
@@ -124,6 +142,8 @@ def main():
     by_author = {}  # автор -> список очищенных кусков
     for fname, (author, mode) in RAW_FILES.items():
         raw = (DATA_RAW / fname).read_text(encoding="utf-8")
+        if mode == "auto":
+            raw = drop_nonliterary(raw)
         paragraphs = to_paragraphs(normalize_chars(raw), mode)
         head, tail = paragraphs[:6], paragraphs[6:]  # набор начинает файл именем автора — убираем его
         paragraphs = [p for p in head if not NAME_LINE_RE.match(p)] + tail
@@ -172,7 +192,7 @@ def main():
     n_tok, n_char, n_word = counts["train"]
     print(f"\n   Токенизация заняла {time.time() - t0:.0f} с")
     print(f"   На одно слово выходит {n_tok / n_word:.2f} токена, на один токен {n_char / n_tok:.1f} символа")
-    print(f"   Дальше:  .venv/bin/python -I 04_train.py --smoke")
+    print(f"   Дальше:  {interpreter()} -I 04_train.py --smoke")
 
 
 if __name__ == "__main__":

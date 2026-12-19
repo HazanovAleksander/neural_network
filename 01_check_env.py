@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # чтобы виде�
 
 import torch
 
-from config import PRESETS, header
+from config import PRESETS, header, interpreter
 from model import GPT, GPTConfig, num_parameters
 
 VOCAB = 1200  # приблизительный размер словаря: для замера скорости этого достаточно
@@ -122,7 +122,7 @@ def main():
     preset = "mps" if mps else "cpu"
     print(f"   Модель пресета {preset}: {num_parameters(make_model(preset)) / 1e6:.1f} млн параметров")
     print(f"   За 30 минут она обработает примерно {speed[preset, preset] * 1800 / 1e6:.1f} млн токенов")
-    print(f"   Запуск обучения:  .venv/bin/python -I 04_train.py --preset {preset} --time-min 30")
+    print(f"   Запуск обучения:  {interpreter()} -I 04_train.py --preset {preset} --time-min 30")
 
 
 if __name__ == "__main__":

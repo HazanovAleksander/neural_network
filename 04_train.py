@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from config import (BETAS, DATA_PROCESSED, DROPOUT, GRAD_CLIP, MIN_LR_FRAC, OUT, PRESETS, WARMUP_FRAC,
-                    WEIGHT_DECAY, header)
+                    WEIGHT_DECAY, header, interpreter)
 from model import GPT, GPTConfig, num_parameters
 
 EVAL_BATCHES = 4  # сколько порций текста уходит на каждую проверку
@@ -179,7 +179,7 @@ def main():
         if args.max_steps:
             max_steps = min(max_steps, args.max_steps)
         print(f"   Один шаг занимает {sec_per_step:.2f} с -> за {args.time_min:.0f} минут выйдет "
-              f"около {max_steps} шагов")
+              f"около {max_steps} шагов (число шагов будет подогнано по ходу обучения)")
     log_every = max(1, max_steps // 60)
     eval_every = log_every * max(1, max_steps // (N_EVALS * log_every))  # кратно log_every: проверка попадает в лог
 
@@ -207,9 +207,10 @@ def main():
 
             elapsed = time.time() - start
             if timed and step < max_steps:
-                # Устройство может считать медленнее, чем в начале, — тогда шагов выйдет меньше.
-                # Подгоняем общее число шагов, а с ним и расписание скорости обучения.
-                max_steps = max(step, min(max_steps, int(step * budget / elapsed)))
+                # Устройство может считать быстрее или медленнее, чем в начале. Смотрим, сколько шагов
+                # выйдет при текущей скорости, и подгоняем под это общее число шагов и расписание
+                # скорости обучения — тогда обучение закончится близко к заданному времени.
+                max_steps = max(step + 1, int(step * budget / elapsed))
             is_last = step >= max_steps
             note, val_loss = "", ""
             if step % eval_every == 0 or is_last:
@@ -237,7 +238,7 @@ def main():
     print(f"   Perplexity (во сколько раз модель точнее случайного угадывания): "
           f"{math.exp(initial):.0f} -> {math.exp(final['val']):.1f}")
     print(f"   Лучшая модель: {run_dir / 'ckpt_best.pt'}")
-    print(f"   Примеры текста:  .venv/bin/python -I 05_generate.py --ckpt {run_dir / 'ckpt_best.pt'}")
+    print(f"   Примеры текста:  {interpreter()} -I 05_generate.py --ckpt {run_dir / 'ckpt_best.pt'}")
 
 
 if __name__ == "__main__":

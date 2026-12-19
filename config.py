@@ -1,5 +1,6 @@
 """Общие настройки проекта: пути, источники текстов, пресеты модели, фразы для генерации."""
 
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent  # папка проекта
@@ -76,3 +77,12 @@ def header(title):
     print("\n" + "=" * 60)
     print(title)
     print("=" * 60)
+
+
+def interpreter():
+    """Чем запускать следующие скрипты: тот же Python, которым запущен этот.
+    Окружение у каждой машины своё, поэтому путь берётся из запуска, а не из README."""
+    try:
+        return str(Path(sys.executable).relative_to(ROOT))
+    except ValueError:
+        return sys.executable
