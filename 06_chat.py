@@ -4,11 +4,12 @@
 следующий кусочек текста так, как написали бы классики. Чтобы в ответ вышла реплика, свою фразу
 пишите так же, как в книгах:  -- Скажи мне,   или   Утро было морозное.
 
-Модель видит всё написанное раньше, поэтому разговор получается общим рассказом. Первой фразе
-помогает скрытая затравка — отрывок из классики, который задаёт стиль и в вывод не попадает.
+Модель видит всё написанное раньше, поэтому разговор получается общим рассказом. По желанию перед
+первой фразой можно дать скрытую затравку — отрывок из классики, который задаёт стиль и в вывод
+не попадает.
 Запуск:  bash run.sh 06_chat.py                                   # лучшая из обученных моделей
          bash run.sh 06_chat.py --ckpt out/mps/ckpt_best.pt --temperature 1.0
-         bash run.sh 06_chat.py --prime-tokens 0                  # без затравки
+         bash run.sh 06_chat.py --prime-tokens 400                # со скрытой затравкой
 """
 
 import argparse
@@ -37,9 +38,11 @@ def parse_args():
     parser.add_argument("--max-new-tokens", type=int, default=200)
     parser.add_argument("--max-repeat", type=int, default=3,
                         help="сколько раз подряд может идти один и тот же токен (3 сохраняет многоточие)")
-    parser.add_argument("--temperature", type=float, default=0.6, help="<1 — предсказуемее, >1 — смелее")
-    parser.add_argument("--top-k", type=int, default=20, help="выбираем только среди k самых вероятных токенов")
-    parser.add_argument("--prime-tokens", type=int, default=400,
+    # Значения по умолчанию (0,8 / 50, без затравки) проверены на модели mps-big: при более низкой
+    # температуре и top-k модель повторяет одни и те же слова, а с затравкой уходит в цикл.
+    parser.add_argument("--temperature", type=float, default=0.8, help="<1 — предсказуемее, >1 — смелее")
+    parser.add_argument("--top-k", type=int, default=50, help="выбираем только среди k самых вероятных токенов")
+    parser.add_argument("--prime-tokens", type=int, default=0,
                         help="скрытая затравка: столько токенов классики идёт перед первой фразой (0 — без затравки)")
     parser.add_argument("--seed", type=int, help="зафиксировать случайность: одинаковый ввод даёт одинаковый ответ")
     return parser.parse_args()
