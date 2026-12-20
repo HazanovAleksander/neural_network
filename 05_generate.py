@@ -57,6 +57,9 @@ def main():
     ckpt = torch.load(args.ckpt, map_location="cpu", weights_only=True)
     cfg = GPTConfig(**ckpt["config"])
     tok = BPETokenizer.load(DATA_PROCESSED / "tokenizer.json")
+    if ckpt["config"]["vocab_size"] != tok.vocab_size:
+        sys.exit(f"Модель из {args.ckpt} обучена с другим токенизатором: у неё словарь из "
+                 f"{ckpt['config']['vocab_size']} токенов, у нынешнего — {tok.vocab_size}.")
     torch.manual_seed(args.seed)
     model = GPT(cfg).to(device).eval()
     model.load_state_dict(ckpt["model"])
