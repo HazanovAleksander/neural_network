@@ -76,16 +76,24 @@ def bench(device, preset):
 
 
 def check_mps_matches_cpu(preset):
-    """Страховка для GPU: loss одной и той же модели на одних и тех же данных должен совпасть
-    на процессоре и на MPS. Так проверяем, что маска внимания считается правильно."""
+    """Страховка для GPU: оценки одной и той же модели на одних и тех же данных должны совпасть
+    на процессоре и на MPS. Возвращает самое большое расхождение.
+
+    Смещениям задаём случайные значения, а не нули, и сравниваем оценки, а не loss: так проверка
+    замечает и неверную маску внимания, и слой, который не прибавляет смещение. На случайной модели
+    с нулевыми смещениями обе ошибки незаметны — так первая версия проверки пропустила вторую (см. README)."""
     p = PRESETS[preset]
     torch.manual_seed(42)
     model = make_model(preset).eval()
-    idx = torch.randint(0, VOCAB, (2, min(p["block_size"], 128) + 1))
     with torch.no_grad():
-        on_cpu = model.loss(idx[:, :-1], idx[:, 1:]).item()
-        on_mps = model.to("mps").loss(idx[:, :-1].to("mps"), idx[:, 1:].to("mps")).item()
-    return on_cpu, on_mps
+        for name, param in model.named_parameters():
+            if name.endswith(".bias"):
+                param.normal_(0.0, 0.1)
+    idx = torch.randint(0, VOCAB, (2, min(p["block_size"], 128)))
+    with torch.no_grad():
+        on_cpu = model(idx).cpu()
+        on_mps = model.to("mps")(idx.to("mps")).cpu()
+    return (on_cpu - on_mps).abs().max().item()
 
 
 def main():
@@ -112,10 +120,9 @@ def main():
 
     if mps:
         header("✅ СВЕРКА GPU С ПРОЦЕССОРОМ")
-        on_cpu, on_mps = check_mps_matches_cpu("mps")
-        diff = abs(on_cpu - on_mps)
-        print(f"   loss на процессоре: {on_cpu:.5f}, на GPU: {on_mps:.5f}, расхождение: {diff:.1e}")
-        print("   маска внимания на GPU считается правильно" if diff < 1e-3
+        diff = check_mps_matches_cpu("mps")
+        print(f"   Самое большое расхождение оценок модели на процессоре и на GPU: {diff:.1e}")
+        print("   GPU считает модель правильно" if diff < 1e-3
               else "   ⚠️ расхождение велико — надёжнее обучать на процессоре")
 
     header("👉 ЧТО ДАЛЬШЕ")

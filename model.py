@@ -24,6 +24,24 @@ class GPTConfig:
     dropout: float = 0.0
 
 
+class Linear(nn.Module):
+    """Линейный слой: выход = вход @ веса^T + смещение.
+
+    Вместо готового nn.Linear — умножение матриц и сложение по отдельности. На GPU (MPS) в
+    виртуальной машине nn.Linear не прибавляет смещение, если строк больше одной, а умножение
+    матриц и сложение считает верно. Из-за этого первые две модели обучились без смещений (см. README).
+    """
+
+    def __init__(self, in_features, out_features, bias=True):
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(out_features, in_features))
+        self.bias = nn.Parameter(torch.empty(out_features)) if bias else None
+
+    def forward(self, x):
+        out = x @ self.weight.T
+        return out + self.bias if self.bias is not None else out
+
+
 class CausalSelfAttention(nn.Module):
     """Внимание: каждый токен «смотрит» на предыдущие токены и собирает из них смесь информации."""
 
@@ -31,8 +49,8 @@ class CausalSelfAttention(nn.Module):
         super().__init__()
         assert cfg.n_embd % cfg.n_head == 0
         self.n_head = cfg.n_head
-        self.qkv = nn.Linear(cfg.n_embd, 3 * cfg.n_embd)  # сразу три проекции: query, key, value
-        self.proj = nn.Linear(cfg.n_embd, cfg.n_embd)     # результат внимания обратно в размерность модели
+        self.qkv = Linear(cfg.n_embd, 3 * cfg.n_embd)  # сразу три проекции: query, key, value
+        self.proj = Linear(cfg.n_embd, cfg.n_embd)     # результат внимания обратно в размерность модели
         self.attn_drop = nn.Dropout(cfg.dropout)
         self.resid_drop = nn.Dropout(cfg.dropout)
         # Треугольная маска: позиция i видит только позиции <= i, заглядывать вперёд нельзя
@@ -62,8 +80,8 @@ class MLP(nn.Module):
 
     def __init__(self, cfg: GPTConfig):
         super().__init__()
-        self.fc = nn.Linear(cfg.n_embd, 4 * cfg.n_embd)
-        self.proj = nn.Linear(4 * cfg.n_embd, cfg.n_embd)
+        self.fc = Linear(cfg.n_embd, 4 * cfg.n_embd)
+        self.proj = Linear(4 * cfg.n_embd, cfg.n_embd)
         self.drop = nn.Dropout(cfg.dropout)
 
     def forward(self, x):
@@ -95,7 +113,7 @@ class GPT(nn.Module):
         self.drop = nn.Dropout(cfg.dropout)
         self.blocks = nn.ModuleList([Block(cfg) for _ in range(cfg.n_layer)])
         self.ln_f = nn.LayerNorm(cfg.n_embd)
-        self.head = nn.Linear(cfg.n_embd, cfg.vocab_size, bias=False)  # вектор -> оценки по словарю
+        self.head = Linear(cfg.n_embd, cfg.vocab_size, bias=False)  # вектор -> оценки по словарю
         self.head.weight = self.wte.weight  # как в GPT-2: одни и те же веса на входе и на выходе
         self.apply(self._init_weights)
         # Слои, которые добавляются к остаточному соединению, инициализируем мельче —
@@ -105,7 +123,7 @@ class GPT(nn.Module):
                 torch.nn.init.normal_(param, mean=0.0, std=0.02 / math.sqrt(2 * cfg.n_layer))
 
     def _init_weights(self, module):
-        if isinstance(module, nn.Linear):
+        if isinstance(module, Linear):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
             if module.bias is not None:
                 torch.nn.init.zeros_(module.bias)
@@ -127,8 +145,11 @@ class GPT(nn.Module):
         return F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None):
-        """Продолжает idx на max_new_tokens вперёд, выбирая каждый токен случайно по оценкам модели."""
+    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, max_repeat=None):
+        """Продолжает idx на max_new_tokens вперёд, выбирая каждый токен случайно по оценкам модели.
+
+        max_repeat — сколько раз подряд может идти один и тот же токен. Без этого ограничения модель
+        иногда застревает на серии точек или дефисов: так в корпусе выглядят оглавления."""
         for _ in range(max_new_tokens):
             idx_cond = idx[:, -self.cfg.block_size:]  # модель видит не больше block_size токенов
             logits = self(idx_cond)[:, -1, :]         # оценки для следующего токена
@@ -137,6 +158,10 @@ class GPT(nn.Module):
                 k = min(top_k, logits.size(-1))
                 logits = logits.masked_fill(logits < torch.topk(logits, k, dim=-1).values[..., -1, None],
                                              float("-inf"))
+            if max_repeat is not None and idx.size(1) >= max_repeat:
+                last = idx[:, -1]                     # последние max_repeat токенов совпали — этот токен запрещаем
+                if bool((idx[:, -max_repeat:] == last[:, None]).all()):
+                    logits[torch.arange(idx.size(0), device=idx.device), last] = float("-inf")
             probs = F.softmax(logits, dim=-1)
             idx_next = torch.multinomial(probs, num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
