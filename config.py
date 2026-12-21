@@ -91,6 +91,7 @@ TOKENIZER_TRAIN_CHARS = 1_500_000  # на каком объёме текста �
 PRESETS = {
     "cpu": dict(block_size=256, n_layer=4, n_head=6, n_embd=192, batch_size=32, grad_accum=1, lr=8e-4),
     "mps": dict(block_size=512, n_layer=6, n_head=6, n_embd=384, batch_size=16, grad_accum=4, lr=6e-4),
+    "20m": dict(block_size=512, n_layer=6, n_head=8, n_embd=512, batch_size=8, grad_accum=8, lr=4e-4),
 }
 DROPOUT = 0.1  # доля нейронов, случайно выключаемых на шаге обучения (защита от заучивания)
 BETAS = (0.9, 0.95)  # параметры AdamW
