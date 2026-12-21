@@ -19,7 +19,7 @@ import numpy as np
 
 from config import (AUTHORS, DATA_PROCESSED, DATA_RAW, MAX_CHARS_PER_AUTHOR, NUM_MERGES, RAW_FILES,
                     TOKENIZER_TRAIN_CHARS, VAL_FRACTION, header, interpreter)
-from tokenizer import PRETOKEN_RE, BPETokenizer
+from tokenizer import BPETokenizer
 
 FOOTNOTE_RE = re.compile(r"\{\d+\}")  # маркеры сносок вида {12}
 JUNK_LINE_RE = re.compile(
@@ -47,7 +47,7 @@ SKIP_TITLE_RE = re.compile(r"биобиблиографическая справ
 WORD_RE = re.compile(r"[^\W\d_]+")  # слово из букв
 TERMINAL = ".!?…»\")"  # чем заканчивается законченная фраза
 INVISIBLES = "\xad\u200b\u200e\u200f\ufeff"  # мягкий перенос, невидимые знаки, метка BOM
-DASH_RE = re.compile(r"(?<!\S)-(?=\s)|-{2,}")  # тире: одиночный дефис после пробела или в начале строки, либо «--»
+DASH_RE = re.compile(r"(?<!\S)[-–](?=\s)|-{2,}")  # тире: одиночный дефис/короткое тире у пробела или в начале строки, либо «--»
 LONG_DOTS_RE = re.compile(r"\.{4,}")  # четыре точки и больше
 TWO_DOTS_RE = re.compile(r"(?<![!?.])\.\.(?!\.)")  # ровно две точки — не «!..» и не «?..»
 DOUBLED_MARK_RE = re.compile(r"([,;:!?])\1+")  # один и тот же знак подряд: ",,", "!!", "??"
@@ -56,10 +56,10 @@ DEMO = "Мой дядя самых честных правил, когда не 
 
 def normalize_chars(text):
     """Убирает управляющие и невидимые символы, неразрывные пробелы превращает в обычные."""
-    text = "".join(c for c in text if c in "\n\t" or ord(c) >= 32)
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
     for c in INVISIBLES:
         text = text.replace(c, "")
-    return text.replace("\xa0", " ").replace("\r\n", "\n").replace("\r", "\n")
+    return "".join(c for c in text if c in "\n\t" or (ord(c) >= 32 and not 0x7F <= ord(c) <= 0x9F))
 
 
 def tidy_punctuation(paragraph):
@@ -142,9 +142,11 @@ def cap_author_text(text):
 
 def split_train_val(text):
     """Последние VAL_FRACTION текста — на проверку. Границу ставим на разрыве абзаца."""
-    cut = text.rfind("\n\n", 0, len(text) - int(len(text) * VAL_FRACTION))
-    cut = max(cut, len(text) - int(len(text) * VAL_FRACTION))
-    return text[:cut], text[cut:]
+    target = len(text) - int(len(text) * VAL_FRACTION)
+    cut = text.rfind("\n\n", 0, target)
+    if cut <= 0:
+        return text[:target], text[target:]
+    return text[:cut], text[cut + 2:]
 
 
 def sample_text(text, total_chars):

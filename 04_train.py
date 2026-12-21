@@ -70,19 +70,16 @@ def fixed_batches(data, block_size, batch_size, n_batches):
 
 
 @torch.no_grad()
-def evaluate(model, datas, p, device):
-    """Средний loss на обучающем и на проверочном тексте. Проверочный текст модель никогда не видела —
+def evaluate(model, data, p, device):
+    """Средний loss на отложенном тексте. Проверочный текст модель никогда не видела —
     именно он показывает, научилась ли она, а не просто запомнила обучающие куски."""
     was_training = model.training
     model.eval()  # выключаем dropout: проверяем модель «в собранном виде»
-    losses = {}
-    for split, data in datas.items():
-        total = 0.0
-        for x, y in fixed_batches(data, p["block_size"], p["batch_size"], EVAL_BATCHES):
-            total += model.loss(x.to(device), y.to(device)).item()
-        losses[split] = total / EVAL_BATCHES
+    total = 0.0
+    for x, y in fixed_batches(data, p["block_size"], p["batch_size"], EVAL_BATCHES):
+        total += model.loss(x.to(device), y.to(device)).item()
     model.train(was_training)
-    return losses
+    return total / EVAL_BATCHES
 
 
 def make_optimizer(model, base_lr):
@@ -101,7 +98,7 @@ def lr_at(step, max_steps, base_lr):
     warmup = max(1, int(max_steps * WARMUP_FRAC))
     if step < warmup:
         return base_lr * (step + 1) / warmup
-    progress = (step - warmup) / max(1, max_steps - warmup)
+    progress = min(1.0, (step - warmup) / max(1, max_steps - warmup))
     return base_lr * (MIN_LR_FRAC + (1 - MIN_LR_FRAC) * 0.5 * (1 + math.cos(math.pi * progress)))
 
 
@@ -125,9 +122,13 @@ def calibrate(vocab_size, data, p, device):
     opt = make_optimizer(model, p["lr"])
     for _ in range(2):  # GPU компилирует программы — первые шаги медленнее
         train_step(model, opt, data, p, device)
+    if device == "mps":
+        torch.mps.synchronize()
     t0 = time.time()
     for _ in range(4):
         train_step(model, opt, data, p, device)
+    if device == "mps":
+        torch.mps.synchronize()
     return (time.time() - t0) / 4
 
 
@@ -144,7 +145,8 @@ def fmt(sec):
 def main():
     args = parse_args()
     p = PRESETS[args.preset]
-    device = args.device or args.preset
+    default_device = "mps" if torch.backends.mps.is_available() else "cpu"
+    device = args.device or (args.preset if args.preset in ("cpu", "mps") else default_device)
     if device == "mps" and not torch.backends.mps.is_available():
         sys.exit("GPU (MPS) недоступен: запустите с --preset cpu")
 
@@ -152,6 +154,10 @@ def main():
     train_data, val_data = load_tokens("train"), load_tokens("val")
     cfg = GPTConfig(vocab_size=meta["vocab_size"], block_size=p["block_size"], n_layer=p["n_layer"],
                     n_head=p["n_head"], n_embd=p["n_embd"], dropout=DROPOUT)
+    for split_name, split_data in (("train", train_data), ("val", val_data)):
+        if len(split_data) <= cfg.block_size + 1:
+            sys.exit(f"Слишком мало токенов в {split_name} ({len(split_data)}): "
+                     f"нужно больше block_size + 1 ({cfg.block_size + 1})")
     run_dir = OUT / (args.out or ("smoke" if args.smoke else args.preset))
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -183,14 +189,13 @@ def main():
     log_every = max(1, max_steps // 60)
     eval_every = log_every * max(1, max_steps // (N_EVALS * log_every))  # кратно log_every: проверка попадает в лог
 
-    datas = {"train": train_data, "val": val_data}
-    initial = evaluate(model, datas, p, device)["val"]
+    initial = evaluate(model, val_data, p, device)
     print(f"   Loss до обучения: {initial:.3f} (ln({cfg.vocab_size}) = {math.log(cfg.vocab_size):.3f} — "
           f"столько ошибается модель со случайными весами)")
 
     header("🏋️ ОБУЧЕНИЕ")
     opt = make_optimizer(model, p["lr"])
-    start, best_val = time.time(), float("inf")
+    start, best_val, final_val = time.time(), float("inf"), initial
     recent = []  # loss последних шагов — усредняем, чтобы строка не дёргалась
     step = 0
     with open(run_dir / "log.csv", "w", newline="", encoding="utf-8") as f:
@@ -214,8 +219,8 @@ def main():
             is_last = step >= max_steps
             note, val_loss = "", ""
             if step % eval_every == 0 or is_last:
-                losses = evaluate(model, datas, p, device)
-                val_loss = losses["val"]
+                val_loss = evaluate(model, val_data, p, device)
+                final_val = val_loss
                 note = f" | проверка {val_loss:.3f}"
                 if val_loss < best_val:
                     best_val = val_loss
@@ -229,14 +234,13 @@ def main():
                   f"{tokens_per_step * step / elapsed:,.0f} ток/с | прошло {fmt(elapsed)}", flush=True)
             recent = []
 
-    final = evaluate(model, datas, p, device)
-    save_checkpoint(run_dir / "ckpt_last.pt", model, cfg, step=step, val_loss=final["val"])
+    save_checkpoint(run_dir / "ckpt_last.pt", model, cfg, step=step, val_loss=final_val)
 
     header("🏁 ИТОГ")
     print(f"   Шагов: {step}, токенов прочитано: {step * tokens_per_step:,}, время: {fmt(time.time() - start)}")
-    print(f"   Проверочный loss: до обучения {initial:.3f} -> после {final['val']:.3f} (лучший {best_val:.3f})")
+    print(f"   Проверочный loss: до обучения {initial:.3f} -> после {final_val:.3f} (лучший {best_val:.3f})")
     print(f"   Perplexity (во сколько раз модель точнее случайного угадывания): "
-          f"{math.exp(initial):.0f} -> {math.exp(final['val']):.1f}")
+          f"{math.exp(initial):.0f} -> {math.exp(final_val):.1f}")
     print(f"   Лучшая модель: {run_dir / 'ckpt_best.pt'}")
     print(f"   Примеры текста:  {interpreter()} -I 05_generate.py --ckpt {run_dir / 'ckpt_best.pt'}")
 

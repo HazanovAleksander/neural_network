@@ -133,6 +133,7 @@ class GPT(nn.Module):
     def forward(self, idx):
         """idx: (B, T) номера токенов -> оценки (логиты) следующего токена для каждой позиции, (B, T, vocab)."""
         T = idx.size(1)
+        assert T <= self.cfg.block_size, f"длина входа {T} больше контекста модели {self.cfg.block_size}"
         pos = torch.arange(T, device=idx.device)
         x = self.drop(self.wte(idx) + self.wpe(pos))
         for block in self.blocks:
@@ -150,20 +151,27 @@ class GPT(nn.Module):
 
         max_repeat — сколько раз подряд может идти один и тот же токен. Без этого ограничения модель
         иногда застревает на серии точек или дефисов: так в корпусе выглядят оглавления."""
+        if temperature < 0:
+            raise ValueError(f"temperature должна быть >= 0, получено {temperature}")
         for _ in range(max_new_tokens):
             idx_cond = idx[:, -self.cfg.block_size:]  # модель видит не больше block_size токенов
             logits = self(idx_cond)[:, -1, :]         # оценки для следующего токена
-            logits = logits / temperature             # <1 — осторожнее, >1 — смелее
-            if top_k is not None:                     # оставляем только top_k лучших вариантов
-                k = min(top_k, logits.size(-1))
-                logits = logits.masked_fill(logits < torch.topk(logits, k, dim=-1).values[..., -1, None],
-                                             float("-inf"))
-            if max_repeat is not None and idx.size(1) >= max_repeat:
+            if max_repeat is not None and max_repeat > 0 and idx.size(1) >= max_repeat and logits.size(-1) > 1:
                 last = idx[:, -1]                     # последние max_repeat токенов совпали — этот токен запрещаем
-                if bool((idx[:, -max_repeat:] == last[:, None]).all()):
-                    logits[torch.arange(idx.size(0), device=idx.device), last] = float("-inf")
-            probs = F.softmax(logits, dim=-1)
-            idx_next = torch.multinomial(probs, num_samples=1)
+                repeat_mask = (idx[:, -max_repeat:] == last[:, None]).all(dim=1)
+                if repeat_mask.any():
+                    logits = logits.clone()
+                    logits[repeat_mask, last[repeat_mask]] = float("-inf")
+            if temperature == 0:
+                idx_next = logits.argmax(dim=-1, keepdim=True)
+            else:
+                logits = logits / temperature         # <1 — осторожнее, >1 — смелее
+                if top_k is not None and top_k > 0:   # оставляем только top_k лучших вариантов
+                    k = min(top_k, logits.size(-1))
+                    logits = logits.masked_fill(logits < torch.topk(logits, k, dim=-1).values[..., -1, None],
+                                                 float("-inf"))
+                probs = F.softmax(logits, dim=-1)
+                idx_next = torch.multinomial(probs, num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
         return idx
 

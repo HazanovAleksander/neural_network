@@ -34,14 +34,15 @@ def download_file(url, dest):
     t0 = time.time()
     part = dest.with_suffix(dest.suffix + ".part")  # качаем во временный файл, чтобы не остался недокачанный
     with fetch(url) as r, open(part, "wb") as f:
+        encoded = bool(r.headers.get("Content-Encoding"))
         expected = int(r.headers.get("Content-Length") or 0)
         for chunk in r.iter_content(chunk_size=1 << 20):
             f.write(chunk)
     size = part.stat().st_size
-    if expected and size != expected:
+    if expected and not encoded and size != expected:
         part.unlink()
         raise IOError(f"{dest.name}: скачалось {size} байт, а должно быть {expected}")
-    part.rename(dest)
+    part.replace(dest)
     return size, time.time() - t0
 
 

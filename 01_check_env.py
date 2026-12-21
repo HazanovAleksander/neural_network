@@ -106,7 +106,8 @@ def main():
     print(f"   PyTorch    {torch.__version__}")
     print(f"   Процессор  {cpu_name()}, ядер: {os.cpu_count()}, потоков в torch: {torch.get_num_threads()}")
     print(f"   Память     {ram:.0f} ГБ" if ram else "   Память     узнать не удалось")
-    print(f"   macOS      {platform.mac_ver()[0]}")
+    os_label, os_ver = ("macOS", platform.mac_ver()[0]) if sys.platform == "darwin" else ("Система", platform.platform())
+    print(f"   {os_label:<10} {os_ver}")
     print(f"   GPU (MPS)  {'доступен' if mps else 'недоступен — обучаемся на процессоре'}")
 
     header("🧮 СКОРОСТЬ ОБУЧЕНИЯ")
@@ -126,9 +127,10 @@ def main():
               else "   ⚠️ расхождение велико — надёжнее обучать на процессоре")
 
     header("👉 ЧТО ДАЛЬШЕ")
-    preset = "mps" if mps else "cpu"
+    device = "mps" if mps else "cpu"
+    preset = device if device in PRESETS else next(iter(PRESETS))
     print(f"   Модель пресета {preset}: {num_parameters(make_model(preset)) / 1e6:.1f} млн параметров")
-    print(f"   За 30 минут она обработает примерно {speed[preset, preset] * 1800 / 1e6:.1f} млн токенов")
+    print(f"   За 30 минут она обработает примерно {speed[device, preset] * 1800 / 1e6:.1f} млн токенов")
     print(f"   Запуск обучения:  {interpreter()} -I 04_train.py --preset {preset} --time-min 30")
 
 

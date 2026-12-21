@@ -63,7 +63,10 @@ def find_best_checkpoint(vocab_size):
 
 def prime(train, n_tokens):
     """Скрытая затравка: случайный отрезок обучающего текста — модель подхватывает его стиль."""
-    start = int(torch.randint(len(train) - n_tokens - 1, (1,)))
+    max_start = len(train) - n_tokens - 1
+    if max_start <= 0:
+        return train[:n_tokens].tolist()
+    start = int(torch.randint(max_start, (1,)))
     return train[start:start + n_tokens].tolist()
 
 

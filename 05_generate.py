@@ -26,7 +26,7 @@ DEMO_SENTENCE = "Мой дядя самых честных правил, ког�
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Печатает текст, который модели продолжить заданные фразы")
+    parser = argparse.ArgumentParser(description="Печатает текст, которым модель продолжает заданные фразы")
     parser.add_argument("--ckpt", required=True, help="файл чекпоинта, например out/mps/ckpt_best.pt")
     parser.add_argument("--device", choices=["cpu", "mps"], help="по умолчанию — GPU, если он есть")
     parser.add_argument("--samples", type=int, default=1, help="сколько вариантов на каждую фразу")
@@ -38,9 +38,10 @@ def parse_args():
 
 
 def continue_text(model, tok, prompt, device, max_new_tokens, temperature, top_k):
-    ids = torch.tensor([tok.encode(prompt)]).to(device)
+    prompt_ids = tok.encode(prompt)
+    ids = torch.tensor([prompt_ids]).to(device)
     out = model.generate(ids, max_new_tokens, temperature=temperature, top_k=top_k)
-    return tok.decode(out[0].tolist())
+    return tok.decode(out[0].tolist()[len(prompt_ids):])
 
 
 def real_word_share(text, corpus_words):
@@ -80,23 +81,26 @@ def main():
     print("   Обратно в текст декодируется точно" if back == DEMO_SENTENCE
           else f"   После декодирования текст изменился (есть символы вне словаря): {back}")
 
-    corpus_words = {w.lower() for w in WORD_RE.findall(
-        "".join((DATA_PROCESSED / f"{name}.txt").read_text(encoding="utf-8") for name in ("train", "val")))}
+    corpus_words = set()
+    for name in ("train", "val"):
+        with open(DATA_PROCESSED / f"{name}.txt", encoding="utf-8") as f:
+            for line in f:
+                corpus_words.update(w.lower() for w in WORD_RE.findall(line))
 
     header("📖 ДО ОБУЧЕНИЯ — СЛУЧАЙНЫЕ ВЕСА")
     before = []
     for prompt in PROMPTS:
         text = continue_text(fresh, tok, prompt, device, 60, args.temperature, args.top_k)
-        before.append(text[len(prompt):])
-        print(f"\n   {prompt}[...]\n   {text[len(prompt):].strip()}")
+        before.append(text)
+        print(f"\n   {prompt}[...]\n   {text.strip()}")
 
     header("🎓 ПОСЛЕ ОБУЧЕНИЯ")
     after = []
     for prompt in PROMPTS:
         for _ in range(args.samples):
             text = continue_text(model, tok, prompt, device, args.max_new_tokens, args.temperature, args.top_k)
-            after.append(text[len(prompt):])
-            print(f"\n   {prompt}[...]\n   {text[len(prompt):].strip()}", flush=True)
+            after.append(text)
+            print(f"\n   {prompt}[...]\n   {text.strip()}", flush=True)
 
     header("📈 СКОЛЬКО НАСТОЯЩИХ СЛОВ")
     report = []
