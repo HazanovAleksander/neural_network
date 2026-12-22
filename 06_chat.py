@@ -42,6 +42,9 @@ def parse_args():
     # температуре и top-k модель повторяет одни и те же слова, а с затравкой уходит в цикл.
     parser.add_argument("--temperature", type=float, default=0.8, help="<1 — предсказуемее, >1 — смелее")
     parser.add_argument("--top-k", type=int, default=50, help="выбираем только среди k самых вероятных токенов")
+    parser.add_argument("--repetition-penalty", type=float, default=1.0,
+                        help="штраф за повторы: оценка уже встречавшегося токена понижается "
+                             "(1 — выключен; 1,1—1,3 останавливают залипание «идут, идут, идут»)")
     parser.add_argument("--prime-tokens", type=int, default=0,
                         help="скрытая затравка: столько токенов классики идёт перед первой фразой (0 — без затравки)")
     parser.add_argument("--seed", type=int, help="зафиксировать случайность: одинаковый ввод даёт одинаковый ответ")
@@ -84,7 +87,8 @@ def to_sentence_end(ids, tok):
 def continue_text(model, ids, tok, device, args):
     """Дописывает текст, заданный токенами ids. Возвращает всё вместе: что было и что получилось."""
     out = model.generate(torch.tensor([ids]).to(device), args.max_new_tokens, temperature=args.temperature,
-                         top_k=args.top_k, max_repeat=args.max_repeat)
+                         top_k=args.top_k, max_repeat=args.max_repeat,
+                         repetition_penalty=args.repetition_penalty)
     return ids + to_sentence_end(out[0].tolist()[len(ids):], tok)
 
 
@@ -112,6 +116,8 @@ def main():
     header("🤖 МОДЕЛЬ")
     print(f"   Чекпоинт: {ckpt_path} (обучена на шаге {ckpt['step']}, проверочный loss {ckpt['val_loss']:.3f})")
     print(f"   Устройство: {device}, температура {args.temperature}, top-k {args.top_k}")
+    if args.repetition_penalty != 1.0:
+        print(f"   Штраф повторов: {args.repetition_penalty}")
     print(f"   Скрытая затравка: {args.prime_tokens} токенов классики" if args.prime_tokens
           else "   Без затравки: первая фраза начинается с чистого листа")
 

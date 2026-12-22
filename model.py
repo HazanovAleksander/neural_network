@@ -146,16 +146,26 @@ class GPT(nn.Module):
         return F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, max_repeat=None):
+    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, max_repeat=None,
+                 repetition_penalty=None):
         """Продолжает idx на max_new_tokens вперёд, выбирая каждый токен случайно по оценкам модели.
 
         max_repeat — сколько раз подряд может идти один и тот же токен. Без этого ограничения модель
-        иногда застревает на серии точек или дефисов: так в корпусе выглядят оглавления."""
+        иногда застревает на серии точек или дефисов: так в корпусе выглядят оглавления.
+        repetition_penalty — во сколько раз понижается оценка токена, уже встречавшегося в контексте
+        (1 или None — не применять). max_repeat ловит один и тот же токен подряд, штраф повторов —
+        залипание на одних и тех же словах с расстановкой: «идут, идут; идут»."""
         if temperature < 0:
             raise ValueError(f"temperature должна быть >= 0, получено {temperature}")
         for _ in range(max_new_tokens):
             idx_cond = idx[:, -self.cfg.block_size:]  # модель видит не больше block_size токенов
             logits = self(idx_cond)[:, -1, :]         # оценки для следующего токена
+            if repetition_penalty is not None and repetition_penalty != 1.0:
+                logits = logits.clone()
+                for row, ctx in zip(logits, idx_cond):  # уже встречавшиеся токены — под штраф
+                    seen = ctx.unique()
+                    row[seen] = torch.where(row[seen] > 0, row[seen] / repetition_penalty,
+                                            row[seen] * repetition_penalty)
             if max_repeat is not None and max_repeat > 0 and idx.size(1) >= max_repeat and logits.size(-1) > 1:
                 last = idx[:, -1]                     # последние max_repeat токенов совпали — этот токен запрещаем
                 repeat_mask = (idx[:, -max_repeat:] == last[:, None]).all(dim=1)
