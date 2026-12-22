@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # чтобы виде�
 
 import torch
 
-from config import PRESETS, header, interpreter
+from config import PRESETS, arch, header, interpreter
 from model import GPT, GPTConfig, num_parameters
 
 VOCAB = 1200  # приблизительный размер словаря: для замера скорости этого достаточно
@@ -105,6 +105,9 @@ def main():
     print(f"   Python     {platform.python_version()}")
     print(f"   PyTorch    {torch.__version__}")
     print(f"   Процессор  {cpu_name()}, ядер: {os.cpu_count()}, потоков в torch: {torch.get_num_threads()}")
+    a = arch()
+    print(f"   Архитектура {a} — " + ("родной Apple Silicon: встроенный GPU доступен PyTorch" if a == "arm64"
+                                     else "Rosetta или Intel Mac: встроенный GPU недоступен, будет процессор"))
     print(f"   Память     {ram:.0f} ГБ" if ram else "   Память     узнать не удалось")
     os_label, os_ver = ("macOS", platform.mac_ver()[0]) if sys.platform == "darwin" else ("Система", platform.platform())
     print(f"   {os_label:<10} {os_ver}")

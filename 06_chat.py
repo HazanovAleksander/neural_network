@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # чтобы виде�
 import numpy as np
 import torch
 
-from config import DATA_PROCESSED, OUT, header
+from config import DATA_PROCESSED, OUT, arch, header
 from model import GPT, GPTConfig
 from tokenizer import BPETokenizer
 
@@ -115,7 +115,7 @@ def main():
 
     header("🤖 МОДЕЛЬ")
     print(f"   Чекпоинт: {ckpt_path} (обучена на шаге {ckpt['step']}, проверочный loss {ckpt['val_loss']:.3f})")
-    print(f"   Устройство: {device}, температура {args.temperature}, top-k {args.top_k}")
+    print(f"   Устройство: {device} (архитектура {arch()}), температура {args.temperature}, top-k {args.top_k}")
     if args.repetition_penalty != 1.0:
         print(f"   Штраф повторов: {args.repetition_penalty}")
     print(f"   Скрытая затравка: {args.prime_tokens} токенов классики" if args.prime_tokens

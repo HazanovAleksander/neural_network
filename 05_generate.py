@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # чтобы виде�
 
 import torch
 
-from config import DATA_PROCESSED, PROMPTS, header
+from config import DATA_PROCESSED, PROMPTS, arch, header
 from model import GPT, GPTConfig
 from tokenizer import BPETokenizer
 
@@ -70,7 +70,7 @@ def main():
     print(f"   Чекпоинт: {args.ckpt}")
     print(f"   Обучена на шаге {ckpt['step']}, проверочный loss {ckpt['val_loss']:.3f}, "
           f"perplexity {math.exp(ckpt['val_loss']):.1f}")
-    print(f"   Устройство: {device}, температура {args.temperature}, top-k {args.top_k}")
+    print(f"   Устройство: {device} (архитектура {arch()}), температура {args.temperature}, top-k {args.top_k}")
 
     header("🔤 КАК ТОКЕНИЗАТОР РЕЖЕТ ТЕКСТ")
     pieces = tok.tokenize(DEMO_SENTENCE)

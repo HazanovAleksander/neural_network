@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from config import (BETAS, DATA_PROCESSED, DROPOUT, GRAD_CLIP, MIN_LR_FRAC, OUT, PRESETS, WARMUP_FRAC,
-                    WEIGHT_DECAY, header, interpreter)
+                    WEIGHT_DECAY, arch, header, interpreter)
 from model import GPT, GPTConfig, num_parameters
 
 EVAL_BATCHES = 4  # сколько порций текста уходит на каждую проверку
@@ -169,7 +169,7 @@ def main():
     torch.manual_seed(args.seed)
     model = GPT(cfg).to(device)
     model.train()
-    print(f"   Пресет {args.preset}, устройство {device}")
+    print(f"   Пресет {args.preset}, устройство {device} (архитектура {arch()})")
     print(f"   {cfg.n_layer} слоёв, {cfg.n_head} голов, размерность {cfg.n_embd}, "
           f"контекст {cfg.block_size} токенов")
     print(f"   {num_parameters(model) / 1e6:.2f} млн параметров")

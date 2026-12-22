@@ -1,5 +1,6 @@
 """Общие настройки проекта: пути, источники текстов, пресеты модели, фразы для генерации."""
 
+import platform
 import sys
 from pathlib import Path
 
@@ -125,3 +126,11 @@ def interpreter():
         return str(Path(sys.executable).relative_to(ROOT))
     except ValueError:
         return sys.executable
+
+
+def arch():
+    """Архитектура, под которую собран запущенный Python: «arm64» или «x86_64» (оно же amd64).
+    arm64 — родной режим Apple Silicon: PyTorch видит встроенный GPU (MPS);
+    x86_64 — Python работает через Rosetta или на Intel Mac: встроенный GPU он не видит,
+    и даже если torch импортируется, обучение пойдёт на процессоре."""
+    return platform.machine()
